@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -29,13 +30,26 @@ func DefaultConfig() Config {
 	}
 }
 
-// ConfigPath returns the path to config.json beside the executable.
+// ConfigPath returns the path to config.json.
+// On Windows it sits beside PlexTray.exe; on Linux it prefers a portable
+// config.json beside the binary if one already exists, otherwise
+// $XDG_CONFIG_HOME/plextray/config.json (~/.config/plextray/config.json).
 func ConfigPath() string {
 	exe, err := os.Executable()
-	if err != nil {
-		return "config.json"
+	local := "config.json"
+	if err == nil {
+		local = filepath.Join(filepath.Dir(exe), "config.json")
 	}
-	return filepath.Join(filepath.Dir(exe), "config.json")
+	if runtime.GOOS != "linux" {
+		return local
+	}
+	if _, statErr := os.Stat(local); statErr == nil {
+		return local
+	}
+	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
+		return filepath.Join(dir, "plextray", "config.json")
+	}
+	return local
 }
 
 // Normalize cleans and bounds configuration fields.

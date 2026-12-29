@@ -4,6 +4,7 @@ config.json
 
 # Compiled binaries and test artifacts
 PlexTray.exe
+plextray
 *.exe
 *.test
 *.out

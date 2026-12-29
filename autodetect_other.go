@@ -1,8 +1,8 @@
-//go:build !windows
+//go:build !windows && !linux
 
 package main
 
-// Stub implementations so `go test` runs cleanly on Linux/WSL during development.
+// Stub implementations for non-Windows/non-Linux platforms.
 
 func DetectLocalPlex() (string, string, bool) {
 	return "", "", false

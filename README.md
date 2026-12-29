@@ -1,7 +1,6 @@
 # PlexTray
 
-A tiny, native Windows tray app (single `.exe`, no installer, no runtime, no dependencies) that shows the
-health of your Plex Media Server at a glance.
+A lightweight, native system tray app for **Windows** and **Linux** (single pure-Go binary, zero cgo, no runtime dependencies) that shows the health of your Plex Media Server at a glance.
 
 ## What it shows
 
@@ -18,11 +17,12 @@ access state. Hover over it to see a tooltip summary (server, remote state, stre
 
 | Action | Result |
 | --- | --- |
-| **Left-click** the tray icon | Opens or closes the widget bar with live status, streams and usage meters. Click anywhere else to dismiss it. Hover over any button (~1s) for a tooltip label. |
-| **Right-click** the tray icon | Quick menu: *Open Widget*, *Refresh Now*, *Open Plex Web*, *Settings...*, *Run at Windows Startup*, *Quit*. |
+| **Left-click** the tray icon | Opens or closes the widget bar with live status, streams and usage meters. Hover over any button (~1s) for a tooltip label. *(On GNOME with AppIndicator, clicking opens the live tray menu with status + "Open Widget".)* |
+| **Right-click** the tray icon | Quick menu: *Open Widget*, *Refresh Now*, *Open Plex Web*, *Settings...*, *Run at Startup*, *Quit*. |
 
-> Tip: Windows may hide new tray icons in the `^` overflow area. Drag the PlexTray icon onto the taskbar
-> to keep it visible.
+> **Windows tip:** Windows may hide new tray icons in the `^` overflow area. Drag the PlexTray icon onto the taskbar to keep it visible.
+>
+> **Linux tip:** Works via Freedesktop **StatusNotifierItem** (`org.kde.StatusNotifierWatcher`) + **DBusMenu** on KDE Plasma, XFCE, Cinnamon, MATE, Waybar (Sway/Hyprland), and GNOME (with the *AppIndicator and KStatusNotifierItem Support* extension, preinstalled on Ubuntu). Clicking **Open Widget** launches a compact frameless dark window in Chrome/Chromium/Brave/Edge/Vivaldi (or falls back to `xdg-open`). You can also pass `--widget`, `--settings`, `--status`, or `--status --json` on Linux.
 
 ### First run / Settings
 
@@ -39,7 +39,7 @@ from the right-click menu:
 
 Buttons:
 
-- **Auto-Detect Local**: reads the server URL and token of a Plex Media Server installed on *this* PC (from the Windows Registry).
+- **Auto-Detect Local**: reads the server URL and token of a Plex Media Server installed on *this* machine (from the Windows Registry on Windows, or `Preferences.xml` on Linux).
 - **Test Connection**: checks the values in the form without saving them and shows the server name, version and remote-access state (or the error).
 - **Save**: stores the settings and refreshes immediately. **Cancel** closes the window without changes.
 
@@ -60,7 +60,10 @@ Treat the token like a password: it gives full access to your Plex account's ser
 
 ## Where settings are stored
 
-Settings are saved as `config.json` **in the same folder as `PlexTray.exe`**, for example:
+- **Windows**: `config.json` in the same folder as `PlexTray.exe`
+- **Linux**: `~/.config/plextray/config.json` (respecting `$XDG_CONFIG_HOME`), or a portable `config.json` beside the `plextray` binary if one already exists
+
+Example `config.json`:
 
 ```json
 {
@@ -72,40 +75,44 @@ Settings are saved as `config.json` **in the same folder as `PlexTray.exe`**, fo
 ```
 
 You can edit it by hand while PlexTray is closed. Delete it to reset everything (auto-detect runs again on the next start).
-Because the token is stored in plain text, keep the folder private.
+Because the token is stored in plain text, keep the file private (`0600`).
 
-## Windows Startup
+## Running at Startup
 
-"Run at Windows Startup" (in the right-click menu or in Settings) adds or removes this per-user registry value.
-No admin rights are needed:
+- **Windows**: *"Run at Windows Startup"* adds or removes a per-user Registry entry (no admin rights needed):
+  ```
+  HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run
+      PlexTray = "C:\path\to\PlexTray.exe"
+  ```
+  If you move `PlexTray.exe`, toggle the option off and on again.
+- **Linux**: *"Run at Startup"* creates or removes `~/.config/autostart/plextray.desktop` (XDG Autostart, respecting `$XDG_CONFIG_HOME`).
 
-```
-HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run
-    PlexTray = "C:\path\to\PlexTray.exe"
-```
-
-The value points to wherever the `.exe` was when you enabled it. **If you move `PlexTray.exe`, toggle the
-option off and on again.** You can also manage it in *Task Manager → Startup apps* or *Settings → Apps → Startup*.
-
-Only one copy of PlexTray runs at a time. Starting it again just opens the widget of the copy that is already running.
+Only one copy of PlexTray runs at a time on both platforms. Starting it again opens the widget of the running instance.
 
 ## Building from source
 
-You need [Go](https://go.dev/dl/) 1.26+. There is no cgo and nothing else to install. From the project folder:
+You need [Go](https://go.dev/dl/) 1.26+. No cgo or C/GTK headers are required. From the project folder:
 
 ```bash
-# Linux / macOS / WSL
+# Linux (native)
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o plextray .
+# or use the helper script:
+./build.sh linux    # or ./build.sh all
+```
+
+```bash
+# Windows (cross-compile from Linux / macOS / WSL)
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H windowsgui" -o PlexTray.exe .
 ```
 
 ```powershell
-# Windows PowerShell
+# Windows PowerShell (or run .\build.ps1)
 $env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
 go build -ldflags="-H windowsgui" -o PlexTray.exe .
 ```
 
-`-H windowsgui` builds a GUI app (no console window). Keeping Go symbol info (omitting `-s -w`) avoids Windows Defender false-positive heuristics on unsigned Go GUI binaries.
-Run the core unit tests with `go test ./...`.
+`-H windowsgui` builds a Windows GUI app (no console window). Keeping Go symbol info (omitting `-s -w`) avoids Windows Defender false-positive heuristics on unsigned Go GUI binaries.
+Run unit tests with `CGO_ENABLED=0 go test ./...`.
 
 ## Troubleshooting
 
