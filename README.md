@@ -2,6 +2,12 @@
 
 A lightweight, native system tray app for **Windows** and **Linux** (single pure-Go binary, zero cgo, no runtime dependencies) that shows the health of your Plex Media Server at a glance.
 
+## Screenshots
+
+| Live Status Widget | Settings |
+| :---: | :---: |
+| <img src="docs/screenshots/widget-dashboard.png" alt="PlexTray live status widget" width="380"> | <img src="docs/screenshots/widget-settings.png" alt="PlexTray settings view" width="380"> |
+
 ## What it shows
 
 - **Remote access**: whether your server can be reached from outside your network (green = accessible,
