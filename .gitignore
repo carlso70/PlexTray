@@ -1,0 +1,14 @@
+# Local user configuration (contains X-Plex-Token - never commit)
+config.json
+*.tmp
+
+# Compiled binaries and test artifacts
+PlexTray.exe
+*.exe
+*.test
+*.out
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+desktop.ini
