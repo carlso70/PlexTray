@@ -1,4 +1,4 @@
-module plextray
+module github.com/carlso70/PlexTray
 
 go 1.26
 

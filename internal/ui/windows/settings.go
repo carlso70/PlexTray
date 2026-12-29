@@ -1,8 +1,12 @@
 //go:build windows
 
-package main
+package winui
 
 import (
+	"github.com/carlso70/PlexTray/internal/config"
+	"github.com/carlso70/PlexTray/internal/platform"
+	"github.com/carlso70/PlexTray/internal/plex"
+
 	"context"
 	"net/url"
 	"os"
@@ -47,22 +51,22 @@ const (
 // Messages / styles used only by this window (private names, so they never
 // collide with the shared constants in win32_windows.go).
 const (
-	swWM_SETICON         = 0x0080
-	swWM_ERASEBKGND      = 0x0014
-	swWM_CTLCOLOREDIT    = 0x0133
-	swWM_CTLCOLORBTN     = 0x0135
-	swWM_CTLCOLORSTATIC  = 0x0138
-	swWM_DPICHANGED      = 0x02E0
-	swWS_MINIMIZEBOX     = 0x00020000
+	swWM_SETICON          = 0x0080
+	swWM_ERASEBKGND       = 0x0014
+	swWM_CTLCOLOREDIT     = 0x0133
+	swWM_CTLCOLORBTN      = 0x0135
+	swWM_CTLCOLORSTATIC   = 0x0138
+	swWM_DPICHANGED       = 0x02E0
+	swWS_MINIMIZEBOX      = 0x00020000
 	swWS_EX_CONTROLPARENT = 0x00010000
-	swEM_SETMARGINS      = 0x00D3
-	swEC_LEFTRIGHT       = 0x0003
-	swSTN_CLICKED        = 0
-	swICON_SMALL         = 0
-	swICON_BIG           = 1
-	swSW_RESTORE         = 9
-	swACTCTX_FLAGS       = 0
-	swICC_STANDARD       = 0x00004000
+	swEM_SETMARGINS       = 0x00D3
+	swEC_LEFTRIGHT        = 0x0003
+	swSTN_CLICKED         = 0
+	swICON_SMALL          = 0
+	swICON_BIG            = 1
+	swSW_RESTORE          = 9
+	swACTCTX_FLAGS        = 0
+	swICC_STANDARD        = 0x00004000
 )
 
 var (
@@ -134,7 +138,7 @@ type SettingsWindow struct {
 	// Guarded by mu: written by the Test Connection goroutine.
 	mu         sync.Mutex
 	testSeq    int
-	testResult *ServerStatus
+	testResult *plex.ServerStatus
 }
 
 var (
@@ -425,7 +429,7 @@ func (s *SettingsWindow) createControls() {
 	}
 
 	sendMessage(s.hInterval, EM_SETLIMITTEXT, 3, 0)
-	cueServer := utf16Ptr(defaultServerURL)
+	cueServer := utf16Ptr(config.DefaultServerURL)
 	sendMessage(s.hServer, EM_SETCUEBANNER, 1, uintptr(unsafe.Pointer(cueServer)))
 	runtime.KeepAlive(cueServer)
 	cueToken := utf16Ptr("Paste your X-Plex-Token")
@@ -496,11 +500,11 @@ func (s *SettingsWindow) loadValues() {
 	setWindowText(s.hToken, cfg.Token)
 	interval := cfg.PollIntervalSec
 	if interval <= 0 {
-		interval = defaultPollInterval
+		interval = config.DefaultPollInterval
 	}
 	setWindowText(s.hInterval, strconv.Itoa(interval))
 	setCheckbox(s.hInsecure, cfg.InsecureSkipVerify)
-	setCheckbox(s.hStartup, IsStartupEnabled())
+	setCheckbox(s.hStartup, platform.IsStartupEnabled())
 
 	if strings.TrimSpace(cfg.Token) == "" {
 		s.setStatus("No token configured. Click Auto-Detect Local or paste your X-Plex-Token.", statusInfo)
@@ -524,24 +528,24 @@ func (s *SettingsWindow) setStatus(text string, kind settingsStatusKind) {
 // readForm validates the form and returns a normalized config. On error it
 // reports the problem in the status line, focuses the offending field and
 // returns ok=false.
-func (s *SettingsWindow) readForm() (Config, bool) {
+func (s *SettingsWindow) readForm() (config.Config, bool) {
 	cfg := s.app.GetConfig()
 
 	server := strings.TrimSpace(getWindowText(s.hServer))
 	if server == "" {
-		server = defaultServerURL
+		server = config.DefaultServerURL
 	}
 	cfg.ServerURL = server
 	cfg.Token = strings.TrimSpace(getWindowText(s.hToken))
 	cfg.InsecureSkipVerify = getCheckbox(s.hInsecure)
 
 	intervalText := strings.TrimSpace(getWindowText(s.hInterval))
-	interval := defaultPollInterval
+	interval := config.DefaultPollInterval
 	if intervalText != "" {
 		n, err := strconv.Atoi(intervalText)
-		if err != nil || n < minPollInterval || n > maxPollInterval {
-			s.setStatus("Refresh interval must be a number between "+strconv.Itoa(minPollInterval)+
-				" and "+strconv.Itoa(maxPollInterval)+" seconds.", statusErr)
+		if err != nil || n < config.MinPollInterval || n > config.MaxPollInterval {
+			s.setStatus("Refresh interval must be a number between "+strconv.Itoa(config.MinPollInterval)+
+				" and "+strconv.Itoa(config.MaxPollInterval)+" seconds.", statusErr)
 			s.focusField(s.hInterval)
 			return cfg, false
 		}
@@ -565,7 +569,7 @@ func (s *SettingsWindow) focusField(h uintptr) {
 }
 
 func (s *SettingsWindow) onAutoDetect() {
-	serverURL, token, ok := DetectLocalPlex()
+	serverURL, token, ok := platform.DetectLocalPlex()
 	if !ok {
 		s.setStatus("No local Plex Media Server found in Registry.", statusErr)
 		return
@@ -599,11 +603,9 @@ func (s *SettingsWindow) onTest() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
-		client := NewPlexClient(cfg)
+		client := plex.NewClient(cfg)
 		st := client.FetchStatus(ctx)
-		if client.httpClient != nil {
-			client.httpClient.CloseIdleConnections()
-		}
+		client.CloseIdleConnections()
 
 		s.mu.Lock()
 		current := seq == s.testSeq
@@ -652,19 +654,19 @@ func (s *SettingsWindow) onTestResult() {
 		" · "+streams, statusOK)
 }
 
-func settingsRemoteText(st ServerStatus) string {
+func settingsRemoteText(st plex.ServerStatus) string {
 	var label string
 	switch st.RemoteState {
-	case RemoteAccessible:
+	case plex.RemoteAccessible:
 		label = "Accessible"
-	case RemoteLocalOnly:
+	case plex.RemoteLocalOnly:
 		label = "Local only"
-	case RemoteOffline:
+	case plex.RemoteOffline:
 		label = "Offline"
 	default:
 		label = "Unknown"
 	}
-	if d := strings.TrimSpace(st.RemoteDetail); d != "" && st.RemoteState != RemoteOffline {
+	if d := strings.TrimSpace(st.RemoteDetail); d != "" && st.RemoteState != plex.RemoteOffline {
 		label += " (" + d + ")"
 	}
 	return label
@@ -680,7 +682,7 @@ func (s *SettingsWindow) onSave() {
 		return
 	}
 	want := getCheckbox(s.hStartup)
-	if err := SetStartupEnabled(want); err != nil {
+	if err := platform.SetStartupEnabled(want); err != nil {
 		s.setStatus("Settings saved, but Windows Startup could not be changed: "+err.Error(), statusErr)
 		return
 	}

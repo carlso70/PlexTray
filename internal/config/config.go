@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"encoding/json"
@@ -9,10 +9,10 @@ import (
 )
 
 const (
-	defaultServerURL    = "http://127.0.0.1:32400"
-	defaultPollInterval = 10
-	minPollInterval     = 3
-	maxPollInterval     = 300
+	DefaultServerURL    = "http://127.0.0.1:32400"
+	DefaultPollInterval = 10
+	MinPollInterval     = 3
+	MaxPollInterval     = 300
 )
 
 // Config holds persisted user settings for PlexTray.
@@ -23,18 +23,18 @@ type Config struct {
 	InsecureSkipVerify bool   `json:"insecure_skip_verify"`
 }
 
-func DefaultConfig() Config {
+func Default() Config {
 	return Config{
-		ServerURL:       defaultServerURL,
-		PollIntervalSec: defaultPollInterval,
+		ServerURL:       DefaultServerURL,
+		PollIntervalSec: DefaultPollInterval,
 	}
 }
 
-// ConfigPath returns the path to config.json.
+// Path returns the path to config.json.
 // On Windows it sits beside PlexTray.exe; on Linux it prefers a portable
 // config.json beside the binary if one already exists, otherwise
 // $XDG_CONFIG_HOME/plextray/config.json (~/.config/plextray/config.json).
-func ConfigPath() string {
+func Path() string {
 	exe, err := os.Executable()
 	local := "config.json"
 	if err == nil {
@@ -57,7 +57,7 @@ func (c *Config) Normalize() {
 	c.ServerURL = strings.TrimSpace(c.ServerURL)
 	c.ServerURL = strings.TrimRight(c.ServerURL, "/")
 	if c.ServerURL == "" {
-		c.ServerURL = defaultServerURL
+		c.ServerURL = DefaultServerURL
 	} else {
 		lower := strings.ToLower(c.ServerURL)
 		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
@@ -65,17 +65,17 @@ func (c *Config) Normalize() {
 		}
 	}
 	c.Token = strings.TrimSpace(c.Token)
-	if c.PollIntervalSec < minPollInterval {
-		c.PollIntervalSec = defaultPollInterval
+	if c.PollIntervalSec < MinPollInterval {
+		c.PollIntervalSec = DefaultPollInterval
 	}
-	if c.PollIntervalSec > maxPollInterval {
-		c.PollIntervalSec = maxPollInterval
+	if c.PollIntervalSec > MaxPollInterval {
+		c.PollIntervalSec = MaxPollInterval
 	}
 }
 
-// LoadConfig reads config from disk; if missing, returns defaults and exists=false.
-func LoadConfig(path string) (Config, bool, error) {
-	cfg := DefaultConfig()
+// Load reads config from disk; if missing, returns defaults and exists=false.
+func Load(path string) (Config, bool, error) {
+	cfg := Default()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -84,14 +84,14 @@ func LoadConfig(path string) (Config, bool, error) {
 		return cfg, false, err
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return DefaultConfig(), true, err
+		return Default(), true, err
 	}
 	cfg.Normalize()
 	return cfg, true, nil
 }
 
-// SaveConfig atomically writes config JSON to disk.
-func SaveConfig(path string, cfg Config) error {
+// Save atomically writes config JSON to disk.
+func Save(path string, cfg Config) error {
 	cfg.Normalize()
 	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -106,7 +106,6 @@ func SaveConfig(path string, cfg Config) error {
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		// Fallback overwrite on Windows if destination exists.
 		_ = os.Remove(tmp)
 		return os.WriteFile(path, data, 0o600)
 	}

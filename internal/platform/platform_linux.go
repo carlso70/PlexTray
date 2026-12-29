@@ -1,6 +1,6 @@
 //go:build linux
 
-package main
+package platform
 
 import (
 	"encoding/xml"
@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/carlso70/PlexTray/internal/config"
 )
 
 type plexPreferencesXML struct {
@@ -55,7 +57,7 @@ func DetectLocalPlex() (serverURL string, token string, ok bool) {
 		tok, found := parsePlexPreferencesXML(f)
 		_ = f.Close()
 		if found {
-			return defaultServerURL, tok, true
+			return config.DefaultServerURL, tok, true
 		}
 	}
 	return "", "", false
@@ -105,7 +107,6 @@ func SetStartupEnabled(enable bool) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	// XDG Desktop Entry Exec quoting: escape \, ", `, $, and % (as %%).
 	escaped := strings.NewReplacer(
 		`\`, `\\`,
 		`"`, `\"`,
@@ -126,7 +127,8 @@ X-GNOME-Autostart-enabled=true
 	return os.WriteFile(p, []byte(content), 0o644)
 }
 
-func openBrowserURL(raw string) {
+// OpenBrowserURL safely validates an http(s) URL and opens it via xdg-open.
+func OpenBrowserURL(raw string) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || strings.ContainsAny(raw, " \t\r\n\"<>") {
 		return
@@ -139,7 +141,6 @@ func openBrowserURL(raw string) {
 	if scheme != "http" && scheme != "https" {
 		return
 	}
-	safe := u.String()
-	cmd := exec.Command("xdg-open", safe)
+	cmd := exec.Command("xdg-open", u.String())
 	_ = cmd.Start()
 }

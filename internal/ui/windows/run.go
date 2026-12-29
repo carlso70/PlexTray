@@ -1,15 +1,18 @@
 //go:build windows
 
-package main
+package winui
 
 import (
+	"github.com/carlso70/PlexTray/internal/config"
+	"github.com/carlso70/PlexTray/internal/platform"
+
 	"runtime"
 	"syscall"
 )
 
 const singleInstanceMutexName = `Local\PlexTrayWidgetSingleInstance`
 
-func main() {
+func Run() {
 	runtime.LockOSThread()
 	setProcessDPIAwareness()
 
@@ -27,16 +30,16 @@ func main() {
 	}
 
 	// Load config.json; auto-detect local Windows Plex Media Server if missing or token empty.
-	cfgPath := ConfigPath()
-	cfg, exists, _ := LoadConfig(cfgPath)
+	cfgPath := config.Path()
+	cfg, exists, _ := config.Load(cfgPath)
 	if !exists || cfg.Token == "" {
-		if url, tok, ok := DetectLocalPlex(); ok {
+		if url, tok, ok := platform.DetectLocalPlex(); ok {
 			if !exists || cfg.ServerURL == "" {
 				cfg.ServerURL = url
 			}
 			cfg.Token = tok
 			cfg.Normalize()
-			_ = SaveConfig(cfgPath, cfg)
+			_ = config.Save(cfgPath, cfg)
 		}
 	}
 

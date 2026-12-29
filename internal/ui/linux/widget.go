@@ -1,8 +1,12 @@
 //go:build linux
 
-package main
+package linuxui
 
 import (
+	"github.com/carlso70/PlexTray/internal/config"
+	"github.com/carlso70/PlexTray/internal/platform"
+	"github.com/carlso70/PlexTray/internal/plex"
+
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -230,20 +234,20 @@ type apiStatusResp struct {
 	FetchedAtUnix    int64       `json:"fetched_at_unix"`
 }
 
-func remoteStateString(r RemoteState) string {
+func remoteStateString(r plex.RemoteState) string {
 	switch r {
-	case RemoteAccessible:
+	case plex.RemoteAccessible:
 		return "accessible"
-	case RemoteLocalOnly:
+	case plex.RemoteLocalOnly:
 		return "local_only"
-	case RemoteOffline:
+	case plex.RemoteOffline:
 		return "offline"
 	default:
 		return "unknown"
 	}
 }
 
-func buildAPIStatus(st ServerStatus, cfg Config, refreshing bool) apiStatusResp {
+func buildAPIStatus(st plex.ServerStatus, cfg config.Config, refreshing bool) apiStatusResp {
 	streams := make([]apiStream, 0, len(st.Streams))
 	for _, item := range st.Streams {
 		streams = append(streams, apiStream{
@@ -338,7 +342,7 @@ func (s *LinuxWidgetServer) handleConfig(w http.ResponseWriter, r *http.Request)
 			HasToken:           cfg.Token != "",
 			PollIntervalSec:    cfg.PollIntervalSec,
 			InsecureSkipVerify: cfg.InsecureSkipVerify,
-			StartupEnabled:     IsStartupEnabled(),
+			StartupEnabled:     platform.IsStartupEnabled(),
 		})
 	case http.MethodPost:
 		s.withPostGuard(func(w http.ResponseWriter, r *http.Request) {
@@ -352,7 +356,7 @@ func (s *LinuxWidgetServer) handleConfig(w http.ResponseWriter, r *http.Request)
 			if tok == "" && req.KeepExistingToken {
 				tok = cur.Token
 			}
-			cfg := Config{
+			cfg := config.Config{
 				ServerURL:          req.ServerURL,
 				Token:              tok,
 				PollIntervalSec:    req.PollIntervalSec,
@@ -362,7 +366,7 @@ func (s *LinuxWidgetServer) handleConfig(w http.ResponseWriter, r *http.Request)
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 				return
 			}
-			if err := SetStartupEnabled(req.StartupEnabled); err != nil {
+			if err := platform.SetStartupEnabled(req.StartupEnabled); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "saved config, but failed to update autostart: " + err.Error()})
 				return
 			}
@@ -384,7 +388,7 @@ func (s *LinuxWidgetServer) handleTest(w http.ResponseWriter, r *http.Request) {
 	if tok == "" && req.KeepExistingToken {
 		tok = cur.Token
 	}
-	cfg := Config{
+	cfg := config.Config{
 		ServerURL:          req.ServerURL,
 		Token:              tok,
 		PollIntervalSec:    req.PollIntervalSec,
@@ -392,13 +396,13 @@ func (s *LinuxWidgetServer) handleTest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
-	st := NewPlexClient(cfg).FetchStatus(ctx)
+	st := plex.NewClient(cfg).FetchStatus(ctx)
 	if !st.Online {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": st.Error})
 		return
 	}
 	remote := "Local Only"
-	if st.RemoteState == RemoteAccessible {
+	if st.RemoteState == plex.RemoteAccessible {
 		remote = "Accessible"
 	}
 	msg := fmt.Sprintf("Connected to %q (%s) — Remote: %s", st.ServerName, st.Version, remote)
@@ -406,7 +410,7 @@ func (s *LinuxWidgetServer) handleTest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *LinuxWidgetServer) handleAutoDetect(w http.ResponseWriter, r *http.Request) {
-	u, tok, ok := DetectLocalPlex()
+	u, tok, ok := platform.DetectLocalPlex()
 	if !ok {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":      false,

@@ -8,13 +8,13 @@ CGO_ENABLED=0 go test -count=1 ./...
 
 build_linux() {
   echo "Building Linux binary (plextray)..."
-  GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o plextray .
+  GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o plextray ./cmd/plextray
   echo "Built ./plextray"
 }
 
 build_windows() {
   echo "Building Windows binary (PlexTray.exe)..."
-  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H windowsgui" -o PlexTray.exe .
+  GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H windowsgui" -o PlexTray.exe ./cmd/plextray
   echo "Built ./PlexTray.exe"
 }
 

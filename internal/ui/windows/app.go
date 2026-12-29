@@ -1,8 +1,12 @@
 //go:build windows
 
-package main
+package winui
 
 import (
+	"github.com/carlso70/PlexTray/internal/config"
+	"github.com/carlso70/PlexTray/internal/platform"
+	"github.com/carlso70/PlexTray/internal/plex"
+
 	"context"
 	"fmt"
 	"strings"
@@ -29,9 +33,9 @@ type App struct {
 	hInstance         uintptr
 	trayHwnd          uintptr
 	mu                sync.RWMutex
-	cfg               Config
+	cfg               config.Config
 	cfgPath           string
-	status            ServerStatus
+	status            plex.ServerStatus
 	refreshing        bool
 	pollWake          chan struct{}
 	stopCh            chan struct{}
@@ -42,7 +46,7 @@ type App struct {
 	taskbarCreatedMsg uint32
 
 	trayAdded       bool
-	lastIconState   RemoteState
+	lastIconState   plex.RemoteState
 	lastIconStreams bool
 	stopOnce        sync.Once
 	quitOnce        sync.Once
@@ -51,22 +55,22 @@ type App struct {
 var activeTrayApp *App
 
 // NewApp registers and creates the hidden Win32 tray host window.
-func NewApp(cfg Config, cfgPath string) (*App, error) {
+func NewApp(cfg config.Config, cfgPath string) (*App, error) {
 	cfg.Normalize()
 	app := &App{
 		hInstance: getModuleHandle(),
 		cfg:       cfg,
 		cfgPath:   cfgPath,
-		status: ServerStatus{
+		status: plex.ServerStatus{
 			Configured:  cfg.Token != "",
 			ServerName:  "Plex Media Server",
-			RemoteState: RemoteUnknown,
+			RemoteState: plex.RemoteUnknown,
 		},
 		pollWake: make(chan struct{}, 1),
 		stopCh:   make(chan struct{}),
 	}
 	if cfg.Token == "" {
-		app.status.RemoteState = RemoteOffline
+		app.status.RemoteState = plex.RemoteOffline
 		app.status.Error = "No Plex token configured — open Settings"
 	}
 
@@ -99,23 +103,23 @@ func NewApp(cfg Config, cfgPath string) (*App, error) {
 }
 
 // GetStatus returns the latest server snapshot and whether a refresh is currently in flight.
-func (a *App) GetStatus() (ServerStatus, bool) {
+func (a *App) GetStatus() (plex.ServerStatus, bool) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.status, a.refreshing
 }
 
 // GetConfig returns a copy of the current configuration.
-func (a *App) GetConfig() Config {
+func (a *App) GetConfig() config.Config {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.cfg
 }
 
 // UpdateConfig validates, persists, and activates a new configuration, then triggers a refresh.
-func (a *App) UpdateConfig(cfg Config) error {
+func (a *App) UpdateConfig(cfg config.Config) error {
 	cfg.Normalize()
-	if err := SaveConfig(a.cfgPath, cfg); err != nil {
+	if err := config.Save(a.cfgPath, cfg); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -140,9 +144,9 @@ func (a *App) OpenPlexWeb() {
 	cfg := a.GetConfig()
 	base := strings.TrimRight(cfg.ServerURL, "/")
 	if base == "" {
-		base = defaultServerURL
+		base = config.DefaultServerURL
 	}
-	openBrowserURL(base + "/web")
+	platform.OpenBrowserURL(base + "/web")
 }
 
 // ShowSettings closes the floating widget and opens (or focuses) the Settings window.
@@ -275,7 +279,7 @@ func (a *App) removeTrayIcon() {
 	}
 }
 
-func (a *App) ensureTrayIconHandle(state RemoteState, hasStreams bool) {
+func (a *App) ensureTrayIconHandle(state plex.RemoteState, hasStreams bool) {
 	if a.trayIcon != 0 {
 		return
 	}
@@ -288,7 +292,7 @@ func (a *App) ensureTrayIconHandle(state RemoteState, hasStreams bool) {
 	a.lastIconStreams = hasStreams
 }
 
-func (a *App) buildNotifyIconData(st ServerStatus, flags uint32) NOTIFYICONDATAW {
+func (a *App) buildNotifyIconData(st plex.ServerStatus, flags uint32) NOTIFYICONDATAW {
 	var nid NOTIFYICONDATAW
 	nid.CbSize = uint32(unsafe.Sizeof(nid))
 	nid.HWnd = a.trayHwnd
@@ -318,7 +322,7 @@ func copyUTF16Fixed(dst []uint16, s string) {
 	dst[len(u16)] = 0
 }
 
-func formatTrayTooltip(st ServerStatus) string {
+func formatTrayTooltip(st plex.ServerStatus) string {
 	server := st.ServerName
 	if server == "" {
 		server = "Plex Media Server"
@@ -335,7 +339,7 @@ func formatTrayTooltip(st ServerStatus) string {
 	}
 
 	remoteLabel := "Local Only"
-	if st.RemoteState == RemoteAccessible {
+	if st.RemoteState == plex.RemoteAccessible {
 		remoteLabel = "Accessible"
 	}
 
@@ -387,7 +391,7 @@ func (a *App) showContextMenu() {
 	appendMenuItem(hMenu, MF_STRING, cmdSettings, "Settings...")
 
 	startupFlags := uint32(MF_STRING)
-	if IsStartupEnabled() {
+	if platform.IsStartupEnabled() {
 		startupFlags |= MF_CHECKED
 	}
 	appendMenuItem(hMenu, startupFlags, cmdStartup, "Run at Windows Startup")
@@ -432,8 +436,8 @@ func (a *App) handleMenuCommand(id uint16) {
 	case cmdSettings:
 		a.ShowSettings()
 	case cmdStartup:
-		enabled := IsStartupEnabled()
-		_ = SetStartupEnabled(!enabled)
+		enabled := platform.IsStartupEnabled()
+		_ = platform.SetStartupEnabled(!enabled)
 	case cmdQuit:
 		a.Quit()
 	}
@@ -451,8 +455,8 @@ func (a *App) pollLoop() {
 	}()
 
 	var (
-		client    *PlexClient
-		clientCfg Config
+		client    *plex.Client
+		clientCfg config.Config
 		hasClient bool
 	)
 
@@ -461,10 +465,10 @@ func (a *App) pollLoop() {
 		cfg.Normalize()
 
 		if !hasClient || cfg != clientCfg {
-			if client != nil && client.httpClient != nil {
-				client.httpClient.CloseIdleConnections()
+			if client != nil {
+				client.CloseIdleConnections()
 			}
-			client = NewPlexClient(cfg)
+			client = plex.NewClient(cfg)
 			clientCfg = cfg
 			hasClient = true
 		}
@@ -498,8 +502,8 @@ func (a *App) pollLoop() {
 	for {
 		select {
 		case <-a.stopCh:
-			if client != nil && client.httpClient != nil {
-				client.httpClient.CloseIdleConnections()
+			if client != nil {
+				client.CloseIdleConnections()
 			}
 			return
 		case <-a.pollWake:

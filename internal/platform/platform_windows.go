@@ -1,11 +1,16 @@
 //go:build windows
 
-package main
+package platform
 
 import (
+	"net/url"
 	"os"
+	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
+
+	"github.com/carlso70/PlexTray/internal/config"
 )
 
 const (
@@ -13,6 +18,7 @@ const (
 	keyQueryValue   = 0x0001
 	keySetValue     = 0x0002
 	regSZ           = 1
+	swShowNormal    = 1
 
 	plexRegSubKey    = `Software\Plex, Inc.\Plex Media Server`
 	startupRegSubKey = `Software\Microsoft\Windows\CurrentVersion\Run`
@@ -26,6 +32,9 @@ var (
 	procRegSetValueExW   = modAdvapi32.NewProc("RegSetValueExW")
 	procRegDeleteValueW  = modAdvapi32.NewProc("RegDeleteValueW")
 	procRegCloseKey      = modAdvapi32.NewProc("RegCloseKey")
+
+	modShell32        = syscall.NewLazyDLL("shell32.dll")
+	procShellExecuteW = modShell32.NewProc("ShellExecuteW")
 )
 
 func regReadString(subKey, valueName string) (string, bool) {
@@ -92,7 +101,7 @@ func DetectLocalPlex() (serverURL string, token string, ok bool) {
 	if !found || tok == "" {
 		return "", "", false
 	}
-	return defaultServerURL, tok, true
+	return config.DefaultServerURL, tok, true
 }
 
 // IsStartupEnabled checks whether PlexTray is registered in HKCU\...\Run.
@@ -127,7 +136,7 @@ func SetStartupEnabled(enable bool) error {
 
 	if !enable {
 		r, _, _ = procRegDeleteValueW.Call(hKey, uintptr(unsafe.Pointer(valPtr)))
-		if r != 0 && r != 2 { // 2 = ERROR_FILE_NOT_FOUND
+		if r != 0 && r != 2 {
 			return syscall.Errno(r)
 		}
 		return nil
@@ -154,4 +163,38 @@ func SetStartupEnabled(enable bool) error {
 		return syscall.Errno(r)
 	}
 	return nil
+}
+
+// OpenBrowserURL safely validates an http(s) URL and opens it in the default browser.
+func OpenBrowserURL(raw string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.ContainsAny(raw, " \t\r\n\"<>") {
+		return
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return
+	}
+	verbPtr, err := syscall.UTF16PtrFromString("open")
+	if err != nil {
+		return
+	}
+	urlPtr, err := syscall.UTF16PtrFromString(u.String())
+	if err != nil {
+		return
+	}
+	procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verbPtr)),
+		uintptr(unsafe.Pointer(urlPtr)),
+		0,
+		0,
+		swShowNormal,
+	)
+	runtime.KeepAlive(verbPtr)
+	runtime.KeepAlive(urlPtr)
 }

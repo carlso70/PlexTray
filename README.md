@@ -89,26 +89,40 @@ Because the token is stored in plain text, keep the file private (`0600`).
 
 Only one copy of PlexTray runs at a time on both platforms. Starting it again opens the widget of the running instance.
 
+## Project structure
+
+```text
+cmd/plextray/          Entry points (Windows, Linux, fallback)
+internal/
+  config/              JSON config load/save/normalize and XDG/portable path logic
+  plex/                Plex Media Server API client, redirect-safe HTTP, metrics & stream parsing
+  icon/                Shared 32x32 4x4-supersampled Plex tray icon renderer (RGBA/BGRA/ARGB)
+  platform/            Local Plex auto-detection, startup registration, safe browser launch
+  ui/
+    windows/           Native Win32 tray icon, dark popup widget bar, and Settings dialog
+    linux/             StatusNotifierItem + DBusMenu tray and loopback dark widget server
+```
+
 ## Building from source
 
 You need [Go](https://go.dev/dl/) 1.26+. No cgo or C/GTK headers are required. From the project folder:
 
 ```bash
 # Linux (native)
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o plextray .
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o plextray ./cmd/plextray
 # or use the helper script:
 ./build.sh linux    # or ./build.sh all
 ```
 
 ```bash
 # Windows (cross-compile from Linux / macOS / WSL)
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H windowsgui" -o PlexTray.exe .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H windowsgui" -o PlexTray.exe ./cmd/plextray
 ```
 
 ```powershell
 # Windows PowerShell (or run .\build.ps1)
 $env:GOOS="windows"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"
-go build -ldflags="-H windowsgui" -o PlexTray.exe .
+go build -ldflags="-H windowsgui" -o PlexTray.exe ./cmd/plextray
 ```
 
 `-H windowsgui` builds a Windows GUI app (no console window). Keeping Go symbol info (omitting `-s -w`) avoids Windows Defender false-positive heuristics on unsigned Go GUI binaries.

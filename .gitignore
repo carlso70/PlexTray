@@ -3,8 +3,9 @@ config.json
 *.tmp
 
 # Compiled binaries and test artifacts
-PlexTray.exe
-plextray
+/PlexTray.exe
+/plextray
+/dist/
 *.exe
 *.test
 *.out

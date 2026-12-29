@@ -1,16 +1,17 @@
-package main
+package plex
 
 import (
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/carlso70/PlexTray/internal/config"
 )
 
-func TestPlexClientFetchStatusOnlineRemoteAndStreams(t *testing.T) {
+func TestClientFetchStatusOnlineRemoteAndStreams(t *testing.T) {
 	now := time.Now().Unix()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -111,9 +112,9 @@ func TestPlexClientFetchStatusOnlineRemoteAndStreams(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"MediaContainer": map[string]any{
 					"StatisticsBandwidth": []map[string]any{
-						{"at": now - 2, "lan": true, "bytes": 12500000},  // 20 Mbps over 5s
-						{"at": now - 2, "lan": false, "bytes": 6250000},  // 10 Mbps over 5s
-						{"at": now - 12, "lan": false, "bytes": 1000000}, // older bucket ignored
+						{"at": now - 2, "lan": true, "bytes": 12500000},
+						{"at": now - 2, "lan": false, "bytes": 6250000},
+						{"at": now - 12, "lan": false, "bytes": 1000000},
 					},
 				},
 			})
@@ -123,7 +124,7 @@ func TestPlexClientFetchStatusOnlineRemoteAndStreams(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client := NewPlexClient(Config{ServerURL: srv.URL, Token: "secret-token"})
+	client := NewClient(config.Config{ServerURL: srv.URL, Token: "secret-token"})
 	st := client.FetchStatus(context.Background())
 
 	if !st.Online {
@@ -155,7 +156,7 @@ func TestPlexClientFetchStatusOnlineRemoteAndStreams(t *testing.T) {
 	}
 }
 
-func TestPlexClientLocalOnlyAndUnauthorized(t *testing.T) {
+func TestClientLocalOnlyAndUnauthorized(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Plex-Token") != "valid" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -184,15 +185,13 @@ func TestPlexClientLocalOnlyAndUnauthorized(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Bad token -> offline with auth error
-	bad := NewPlexClient(Config{ServerURL: srv.URL, Token: "wrong"})
+	bad := NewClient(config.Config{ServerURL: srv.URL, Token: "wrong"})
 	stBad := bad.FetchStatus(context.Background())
 	if stBad.Online || stBad.RemoteState != RemoteOffline {
 		t.Fatalf("expected offline on 401, got %+v", stBad)
 	}
 
-	// Valid token -> online, local only
-	good := NewPlexClient(Config{ServerURL: srv.URL, Token: "valid"})
+	good := NewClient(config.Config{ServerURL: srv.URL, Token: "valid"})
 	stGood := good.FetchStatus(context.Background())
 	if !stGood.Online || stGood.RemoteState != RemoteLocalOnly {
 		t.Fatalf("expected online + RemoteLocalOnly, got %+v", stGood)
@@ -202,27 +201,7 @@ func TestPlexClientLocalOnlyAndUnauthorized(t *testing.T) {
 	}
 }
 
-func TestConfigSaveAndLoad(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "config.json")
-	cfg := Config{
-		ServerURL:          "192.168.1.50:32400/",
-		Token:              "  abc123  ",
-		PollIntervalSec:    15,
-		InsecureSkipVerify: true,
-	}
-	if err := SaveConfig(p, cfg); err != nil {
-		t.Fatalf("SaveConfig: %v", err)
-	}
-	loaded, exists, err := LoadConfig(p)
-	if err != nil || !exists {
-		t.Fatalf("LoadConfig: exists=%v err=%v", exists, err)
-	}
-	if loaded.ServerURL != "http://192.168.1.50:32400" || loaded.Token != "abc123" || loaded.PollIntervalSec != 15 || !loaded.InsecureSkipVerify {
-		t.Errorf("unexpected loaded config: %+v", loaded)
-	}
-}
-
-func TestPlexClientBlocksCrossHostRedirectTokenLeak(t *testing.T) {
+func TestClientBlocksCrossHostRedirectTokenLeak(t *testing.T) {
 	leaked := false
 	evil := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Plex-Token") != "" {
@@ -237,7 +216,7 @@ func TestPlexClientBlocksCrossHostRedirectTokenLeak(t *testing.T) {
 	}))
 	defer plexSrv.Close()
 
-	client := NewPlexClient(Config{ServerURL: plexSrv.URL, Token: "secret-token"})
+	client := NewClient(config.Config{ServerURL: plexSrv.URL, Token: "secret-token"})
 	st := client.FetchStatus(context.Background())
 	if st.Online {
 		t.Fatalf("expected Online=false on cross-host redirect")

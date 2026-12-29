@@ -1,8 +1,10 @@
 //go:build windows
 
-package main
+package winui
 
 import (
+	"github.com/carlso70/PlexTray/internal/plex"
+
 	"fmt"
 	"strings"
 	"syscall"
@@ -235,9 +237,9 @@ func (w *WidgetWindow) currentDPI() uint32 {
 
 func (w *WidgetWindow) s(v int32) int32 { return scaleDPI(v, w.dpi) }
 
-func (w *WidgetWindow) status() (ServerStatus, bool) {
+func (w *WidgetWindow) status() (plex.ServerStatus, bool) {
 	if w.app == nil {
-		return ServerStatus{}, false
+		return plex.ServerStatus{}, false
 	}
 	return w.app.GetStatus()
 }
@@ -249,7 +251,7 @@ func (w *WidgetWindow) computeSize() (int32, int32) {
 }
 
 // contentHeight computes the logical height of the widget for a status snapshot.
-func contentHeight(st ServerStatus) int32 {
+func contentHeight(st plex.ServerStatus) int32 {
 	h := int32(lyHeaderH + lyPad)
 	if !st.Configured || !st.Online {
 		h += lyBannerH + lyPad
@@ -265,7 +267,7 @@ func contentHeight(st ServerStatus) int32 {
 	return h
 }
 
-func usageCardHeight(st ServerStatus) int32 {
+func usageCardHeight(st plex.ServerStatus) int32 {
 	h := int32(lyCardHead)
 	if st.HasResourceStats {
 		h += 2 * lyMetricH
@@ -276,7 +278,7 @@ func usageCardHeight(st ServerStatus) int32 {
 	return h
 }
 
-func streamsCardHeight(st ServerStatus) int32 {
+func streamsCardHeight(st plex.ServerStatus) int32 {
 	n := len(st.Streams)
 	shown := n
 	if shown > lyMaxStreams {
@@ -832,7 +834,7 @@ func (w *WidgetWindow) render(p *painter, cw, ch int32) {
 	w.renderTooltip(p, st, cw, ch)
 }
 
-func (w *WidgetWindow) tooltipText(id int, st ServerStatus) string {
+func (w *WidgetWindow) tooltipText(id int, st plex.ServerStatus) string {
 	switch id {
 	case hitRefresh:
 		return "Refresh status (F5)"
@@ -852,7 +854,7 @@ func (w *WidgetWindow) tooltipText(id int, st ServerStatus) string {
 	}
 }
 
-func (w *WidgetWindow) renderTooltip(p *painter, st ServerStatus, cw, ch int32) {
+func (w *WidgetWindow) renderTooltip(p *painter, st plex.ServerStatus, cw, ch int32) {
 	if w.tooltipTarget == hitNone || w.tooltipTarget != w.hover {
 		return
 	}
@@ -911,7 +913,7 @@ func (w *WidgetWindow) renderTooltip(p *painter, st ServerStatus, cw, ch int32) 
 	p.text(label, r, f.small, clrText, dtCenter)
 }
 
-func (w *WidgetWindow) footerText(st ServerStatus, refreshing bool) string {
+func (w *WidgetWindow) footerText(st plex.ServerStatus, refreshing bool) string {
 	if refreshing {
 		return "Refreshing…"
 	}
@@ -946,7 +948,7 @@ func humanAgo(d time.Duration) string {
 	}
 }
 
-func (w *WidgetWindow) renderHeader(p *painter, st ServerStatus, refreshing bool, cw int32) {
+func (w *WidgetWindow) renderHeader(p *painter, st plex.ServerStatus, refreshing bool, cw int32) {
 	f := &w.fonts
 
 	// Plex gold badge with a crisp drawn chevron.
@@ -980,7 +982,7 @@ func (w *WidgetWindow) renderHeader(p *painter, st ServerStatus, refreshing bool
 	availRight := p.s(refX - 8)
 	ver := strings.TrimSpace(st.Version)
 	if ver != "" && !strings.HasPrefix(ver, "v") && !strings.HasPrefix(ver, "V") {
-		ver = shortPlexVersion(ver)
+		ver = plex.ShortVersion(ver)
 	}
 	verW := int32(0)
 	if ver != "" {
@@ -1067,7 +1069,7 @@ func (w *WidgetWindow) pillButton(p *painter, id int, label string, x, y int32, 
 	return r.Right - r.Left
 }
 
-func (w *WidgetWindow) renderBanner(p *painter, st ServerStatus, refreshing bool, y int32) {
+func (w *WidgetWindow) renderBanner(p *painter, st plex.ServerStatus, refreshing bool, y int32) {
 	f := &w.fonts
 	accent := clrRed
 	badgeGlyph := "!"
@@ -1121,7 +1123,7 @@ func (w *WidgetWindow) card(p *painter, x, y, wd, ht int32) {
 	p.round(p.rc(x, y, wd, ht), p.s(10), clrCard, clrCardEdge, true)
 }
 
-func (w *WidgetWindow) renderStrip(p *painter, st ServerStatus, y int32) int32 {
+func (w *WidgetWindow) renderStrip(p *painter, st plex.ServerStatus, y int32) int32 {
 	f := &w.fonts
 	gap := int32(8)
 	cardW := (lyWidth - 2*lyPad - gap) / 2
@@ -1134,11 +1136,11 @@ func (w *WidgetWindow) renderStrip(p *painter, st ServerStatus, y int32) int32 {
 	var rc uint32
 	var rtxt string
 	switch st.RemoteState {
-	case RemoteAccessible:
+	case plex.RemoteAccessible:
 		rc, rtxt = clrGreen, "Accessible"
-	case RemoteLocalOnly:
+	case plex.RemoteLocalOnly:
 		rc, rtxt = clrAmber, "Local Only"
-	case RemoteOffline:
+	case plex.RemoteOffline:
 		rc, rtxt = clrRed, "Offline"
 	default:
 		rc, rtxt = clrMuted, "Unknown"
@@ -1177,7 +1179,7 @@ func (w *WidgetWindow) renderStrip(p *painter, st ServerStatus, y int32) int32 {
 	return y + lyStripH
 }
 
-func streamSummary(st ServerStatus, n int) string {
+func streamSummary(st plex.ServerStatus, n int) string {
 	if n == 0 {
 		return "Idle — no playback"
 	}
@@ -1240,7 +1242,7 @@ func (w *WidgetWindow) metricRow(p *painter, x, y, wd int32, label, primary, sub
 	p.bar(p.s(x), p.s(y+22), p.s(wd), maxI32(4, p.s(6)), frac, color)
 }
 
-func (w *WidgetWindow) renderUsage(p *painter, st ServerStatus, y int32) int32 {
+func (w *WidgetWindow) renderUsage(p *painter, st plex.ServerStatus, y int32) int32 {
 	f := &w.fonts
 	x := int32(lyPad)
 	wd := int32(lyWidth - 2*lyPad)
@@ -1281,7 +1283,7 @@ func decisionColor(d string) uint32 {
 	}
 }
 
-func streamDetail(s StreamInfo) string {
+func streamDetail(s plex.StreamInfo) string {
 	var parts []string
 	switch s.State {
 	case "paused":
@@ -1303,7 +1305,7 @@ func streamDetail(s StreamInfo) string {
 	return strings.Join(parts, " · ")
 }
 
-func (w *WidgetWindow) renderStreams(p *painter, st ServerStatus, y int32) {
+func (w *WidgetWindow) renderStreams(p *painter, st plex.ServerStatus, y int32) {
 	f := &w.fonts
 	x := int32(lyPad)
 	wd := int32(lyWidth - 2*lyPad)

@@ -1,8 +1,12 @@
 //go:build linux
 
-package main
+package linuxui
 
 import (
+	"github.com/carlso70/PlexTray/internal/icon"
+	"github.com/carlso70/PlexTray/internal/platform"
+	"github.com/carlso70/PlexTray/internal/plex"
+
 	"fmt"
 	"os"
 	"strings"
@@ -153,7 +157,7 @@ func (m *linuxDBusMenu) Event(id int32, eventID string, data dbus.Variant, times
 	case menuIDSettings:
 		m.tray.app.OpenWidget(true)
 	case menuIDStartup:
-		_ = SetStartupEnabled(!IsStartupEnabled())
+		_ = platform.SetStartupEnabled(!platform.IsStartupEnabled())
 		m.notifyUpdated()
 	case menuIDQuit:
 		m.tray.app.Quit()
@@ -283,7 +287,7 @@ func (m *linuxDBusMenu) buildTree() dbusMenuItem {
 		addInfo(header)
 
 		remoteLabel := "Local Only"
-		if st.RemoteState == RemoteAccessible {
+		if st.RemoteState == plex.RemoteAccessible {
 			remoteLabel = "Accessible"
 		}
 		if st.RemoteDetail != "" {
@@ -345,7 +349,7 @@ func (m *linuxDBusMenu) buildTree() dbusMenuItem {
 	addSep()
 	children = append(children,
 		menuActionItem(menuIDSettings, "Settings..."),
-		menuCheckItem(menuIDStartup, "Run at Startup", IsStartupEnabled()),
+		menuCheckItem(menuIDStartup, "Run at Startup", platform.IsStartupEnabled()),
 	)
 	addSep()
 	children = append(children, menuActionItem(menuIDQuit, "Quit"))
@@ -386,9 +390,9 @@ func NewLinuxTray(app *LinuxApp) (*LinuxTray, error) {
 
 	st, _ := app.GetStatus()
 	icon := sniIconPixmap{
-		Width:  trayIconSize,
-		Height: trayIconSize,
-		Pixels: rgbaToARGB(renderTrayIconRGBA(st.RemoteState, st.ActiveStreams)),
+		Width:  icon.Size,
+		Height: icon.Size,
+		Pixels: icon.ToARGB(icon.RenderRGBA(st.RemoteState, st.ActiveStreams)),
 	}
 	tt := buildSNIToolTip(st)
 
@@ -521,14 +525,14 @@ func (t *LinuxTray) watchTrayHostRestarts() {
 }
 
 // Update refreshes the StatusNotifierItem icon, tooltip, and DBusMenu layout.
-func (t *LinuxTray) Update(st ServerStatus) {
+func (t *LinuxTray) Update(st plex.ServerStatus) {
 	if t == nil || t.conn == nil || t.props == nil {
 		return
 	}
 	icon := sniIconPixmap{
-		Width:  trayIconSize,
-		Height: trayIconSize,
-		Pixels: rgbaToARGB(renderTrayIconRGBA(st.RemoteState, st.ActiveStreams)),
+		Width:  icon.Size,
+		Height: icon.Size,
+		Pixels: icon.ToARGB(icon.RenderRGBA(st.RemoteState, st.ActiveStreams)),
 	}
 	tt := buildSNIToolTip(st)
 	t.props.SetMust(sniInterface, "IconPixmap", []sniIconPixmap{icon})
@@ -550,7 +554,7 @@ func (t *LinuxTray) Close() {
 	})
 }
 
-func buildSNIToolTip(st ServerStatus) sniToolTip {
+func buildSNIToolTip(st plex.ServerStatus) sniToolTip {
 	title := "PlexTray"
 	if st.ServerName != "" {
 		title = "PlexTray — " + st.ServerName
@@ -569,7 +573,7 @@ func buildSNIToolTip(st ServerStatus) sniToolTip {
 		}
 	default:
 		remote := "Local Only"
-		if st.RemoteState == RemoteAccessible {
+		if st.RemoteState == plex.RemoteAccessible {
 			remote = "Accessible"
 		}
 		line1 := fmt.Sprintf("Remote: %s · Streams: %d", remote, st.ActiveStreams)

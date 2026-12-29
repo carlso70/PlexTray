@@ -1,8 +1,12 @@
 //go:build linux
 
-package main
+package linuxui
 
 import (
+	"github.com/carlso70/PlexTray/internal/config"
+	"github.com/carlso70/PlexTray/internal/platform"
+	"github.com/carlso70/PlexTray/internal/plex"
+
 	"bufio"
 	"context"
 	"encoding/json"
@@ -21,9 +25,9 @@ import (
 // LinuxApp coordinates polling, StatusNotifierItem tray, and the floating widget server.
 type LinuxApp struct {
 	mu         sync.RWMutex
-	cfg        Config
+	cfg        config.Config
 	cfgPath    string
-	status     ServerStatus
+	status     plex.ServerStatus
 	refreshing bool
 
 	pollWake chan struct{}
@@ -34,12 +38,12 @@ type LinuxApp struct {
 	widget *LinuxWidgetServer
 }
 
-func NewLinuxApp(cfg Config, cfgPath string) *LinuxApp {
+func NewLinuxApp(cfg config.Config, cfgPath string) *LinuxApp {
 	cfg.Normalize()
 	return &LinuxApp{
 		cfg:     cfg,
 		cfgPath: cfgPath,
-		status: ServerStatus{
+		status: plex.ServerStatus{
 			Configured: cfg.Token != "",
 			ServerName: "Plex Media Server",
 		},
@@ -48,21 +52,21 @@ func NewLinuxApp(cfg Config, cfgPath string) *LinuxApp {
 	}
 }
 
-func (a *LinuxApp) GetStatus() (ServerStatus, bool) {
+func (a *LinuxApp) GetStatus() (plex.ServerStatus, bool) {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.status, a.refreshing
 }
 
-func (a *LinuxApp) GetConfig() Config {
+func (a *LinuxApp) GetConfig() config.Config {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.cfg
 }
 
-func (a *LinuxApp) UpdateConfig(cfg Config) error {
+func (a *LinuxApp) UpdateConfig(cfg config.Config) error {
 	cfg.Normalize()
-	if err := SaveConfig(a.cfgPath, cfg); err != nil {
+	if err := config.Save(a.cfgPath, cfg); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -85,7 +89,7 @@ func (a *LinuxApp) OpenPlexWeb() {
 	if cfg.ServerURL == "" {
 		return
 	}
-	openBrowserURL(strings.TrimRight(cfg.ServerURL, "/") + "/web")
+	platform.OpenBrowserURL(strings.TrimRight(cfg.ServerURL, "/") + "/web")
 }
 
 func (a *LinuxApp) OpenWidget(openSettings bool) {
@@ -101,14 +105,14 @@ func (a *LinuxApp) Quit() {
 }
 
 func (a *LinuxApp) pollLoop() {
-	var client *PlexClient
+	var client *plex.Client
 	var lastURL, lastToken string
 	var lastInsecure bool
 
 	fetchOnce := func() {
 		cfg := a.GetConfig()
 		if client == nil || cfg.ServerURL != lastURL || cfg.Token != lastToken || cfg.InsecureSkipVerify != lastInsecure {
-			client = NewPlexClient(cfg)
+			client = plex.NewClient(cfg)
 			lastURL = cfg.ServerURL
 			lastToken = cfg.Token
 			lastInsecure = cfg.InsecureSkipVerify
@@ -146,8 +150,8 @@ func (a *LinuxApp) pollLoop() {
 
 	for {
 		interval := time.Duration(a.GetConfig().PollIntervalSec) * time.Second
-		if interval < minPollInterval*time.Second {
-			interval = defaultPollInterval * time.Second
+		if interval < config.MinPollInterval*time.Second {
+			interval = config.DefaultPollInterval * time.Second
 		}
 		timer := time.NewTimer(interval)
 		select {
@@ -193,30 +197,30 @@ func acquireSingleInstance(sockPath string, openSettings bool) (net.Listener, bo
 	return ln, false, nil
 }
 
-func main() {
+func Run() {
 	flagWidget := flag.Bool("widget", false, "Open the floating widget window immediately on startup")
 	flagSettings := flag.Bool("settings", false, "Open the Settings view immediately on startup")
 	flagStatus := flag.Bool("status", false, "Print current server status and exit")
 	flagJSON := flag.Bool("json", false, "Format --status output as JSON")
 	flag.Parse()
 
-	cfgPath := ConfigPath()
-	cfg, exists, err := LoadConfig(cfgPath)
+	cfgPath := config.Path()
+	cfg, exists, err := config.Load(cfgPath)
 	if err != nil {
-		cfg = DefaultConfig()
+		cfg = config.Default()
 	}
 	if !exists || cfg.Token == "" {
-		if url, tok, ok := DetectLocalPlex(); ok {
+		if url, tok, ok := platform.DetectLocalPlex(); ok {
 			cfg.ServerURL = url
 			cfg.Token = tok
-			_ = SaveConfig(cfgPath, cfg)
+			_ = config.Save(cfgPath, cfg)
 		}
 	}
 
 	if *flagStatus {
 		ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
 		defer cancel()
-		st := NewPlexClient(cfg).FetchStatus(ctx)
+		st := plex.NewClient(cfg).FetchStatus(ctx)
 		if *flagJSON {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
@@ -289,7 +293,7 @@ func main() {
 	}
 }
 
-func printHumanStatus(st ServerStatus) {
+func printHumanStatus(st plex.ServerStatus) {
 	if !st.Configured {
 		fmt.Println("PlexTray: not configured (run plextray --settings)")
 		return
@@ -299,7 +303,7 @@ func printHumanStatus(st ServerStatus) {
 		return
 	}
 	remote := "Local Only"
-	if st.RemoteState == RemoteAccessible {
+	if st.RemoteState == plex.RemoteAccessible {
 		remote = "Accessible"
 	}
 	fmt.Printf("%s (%s) — Online\n", st.ServerName, st.Version)

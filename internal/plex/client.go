@@ -1,4 +1,4 @@
-package main
+package plex
 
 import (
 	"context"
@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/carlso70/PlexTray/internal/config"
 )
 
 // RemoteState represents Plex remote accessibility.
@@ -67,14 +69,14 @@ func (s ServerStatus) TotalBandwidthMbps() float64 {
 	return s.BandwidthLANMbps + s.BandwidthWANMbps
 }
 
-// PlexClient talks to a Plex Media Server HTTP API.
-type PlexClient struct {
+// Client talks to a Plex Media Server HTTP API.
+type Client struct {
 	httpClient *http.Client
 	serverURL  string
 	token      string
 }
 
-func NewPlexClient(cfg Config) *PlexClient {
+func NewClient(cfg config.Config) *Client {
 	cfg.Normalize()
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{
@@ -83,7 +85,7 @@ func NewPlexClient(cfg Config) *PlexClient {
 		MaxIdleConns:    8,
 		IdleConnTimeout: 30 * time.Second,
 	}
-	return &PlexClient{
+	return &Client{
 		httpClient: &http.Client{
 			Transport: tr,
 			Timeout:   6 * time.Second,
@@ -109,7 +111,14 @@ func NewPlexClient(cfg Config) *PlexClient {
 	}
 }
 
-func (c *PlexClient) getJSON(ctx context.Context, path string, out any) (int, error) {
+// CloseIdleConnections closes any idle keep-alive connections held by the client.
+func (c *Client) CloseIdleConnections() {
+	if c != nil && c.httpClient != nil {
+		c.httpClient.CloseIdleConnections()
+	}
+}
+
+func (c *Client) getJSON(ctx context.Context, path string, out any) (int, error) {
 	url := c.serverURL + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -118,7 +127,7 @@ func (c *PlexClient) getJSON(ctx context.Context, path string, out any) (int, er
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("X-Plex-Product", "PlexTray")
 	req.Header.Set("X-Plex-Version", "1.0.0")
-	req.Header.Set("X-Plex-Client-Identifier", "plextray-windows-widget")
+	req.Header.Set("X-Plex-Client-Identifier", "plextray-widget")
 	if c.token != "" {
 		req.Header.Set("X-Plex-Token", c.token)
 	}
@@ -144,8 +153,6 @@ func (c *PlexClient) getJSON(ctx context.Context, path string, out any) (int, er
 	}
 	return resp.StatusCode, nil
 }
-
-// JSON response schemas from Plex Media Server.
 
 type plexRootResp struct {
 	MediaContainer struct {
@@ -193,8 +200,8 @@ type plexSessionsResp struct {
 			} `json:"Player"`
 			Session struct {
 				ID        string `json:"id"`
-				Bandwidth int64  `json:"bandwidth"` // Kbps
-				Location  string `json:"location"`  // "lan" or "wan"
+				Bandwidth int64  `json:"bandwidth"`
+				Location  string `json:"location"`
 			} `json:"Session"`
 			TranscodeSession *struct {
 				VideoDecision string  `json:"videoDecision"`
@@ -239,7 +246,7 @@ type plexBandwidthResp struct {
 }
 
 // FetchStatus queries all relevant Plex endpoints concurrently and returns a unified snapshot.
-func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
+func (c *Client) FetchStatus(ctx context.Context) ServerStatus {
 	st := ServerStatus{
 		FetchedAt:  time.Now(),
 		Configured: c.token != "",
@@ -252,7 +259,6 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 		return st
 	}
 
-	// Step 1: Query root endpoint first to verify connectivity & auth quickly.
 	var root plexRootResp
 	if _, err := c.getJSON(ctx, "/", &root); err != nil {
 		st.Online = false
@@ -265,20 +271,19 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 	if root.MediaContainer.FriendlyName != "" {
 		st.ServerName = root.MediaContainer.FriendlyName
 	}
-	st.Version = shortPlexVersion(root.MediaContainer.Version)
+	st.Version = ShortVersion(root.MediaContainer.Version)
 	st.Platform = root.MediaContainer.Platform
 
-	// Step 2: Fetch remote access, active sessions, CPU/RAM resources, and bandwidth concurrently.
 	var (
-		wg         sync.WaitGroup
-		acctResp   plexMyPlexAccountResp
-		acctErr    error
-		sessResp   plexSessionsResp
-		sessErr    error
-		resResp    plexResourcesResp
-		resErr     error
-		bwResp     plexBandwidthResp
-		bwErr      error
+		wg       sync.WaitGroup
+		acctResp plexMyPlexAccountResp
+		acctErr  error
+		sessResp plexSessionsResp
+		sessErr  error
+		resResp  plexResourcesResp
+		resErr   error
+		bwResp   plexBandwidthResp
+		bwErr    error
 	)
 
 	wg.Add(4)
@@ -300,7 +305,6 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 	}()
 	wg.Wait()
 
-	// Remote accessibility determination.
 	mappingState := strings.ToLower(strings.TrimSpace(root.MediaContainer.MyPlexMappingState))
 	var mappingErr string
 	if acctErr == nil {
@@ -347,7 +351,6 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 		}
 	}
 
-	// Active streams parsing.
 	var sessLANMbps, sessWANMbps float64
 	if sessErr == nil {
 		items := sessResp.MediaContainer.Metadata
@@ -422,7 +425,6 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 		}
 	}
 
-	// Resource usage (CPU & RAM): pick latest sample by `at`.
 	if resErr == nil && len(resResp.MediaContainer.StatisticsResources) > 0 {
 		latest := resResp.MediaContainer.StatisticsResources[0]
 		for _, r := range resResp.MediaContainer.StatisticsResources[1:] {
@@ -437,7 +439,6 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 		st.PlexMemPct = clampPct(latest.ProcessMemoryUtilization)
 	}
 
-	// Bandwidth metrics: sum bytes in the most recent 5-second bucket (timespan=6).
 	usedLiveBW := false
 	if bwErr == nil && len(bwResp.MediaContainer.StatisticsBandwidth) > 0 {
 		var maxAt int64
@@ -446,8 +447,6 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 				maxAt = b.At
 			}
 		}
-		// Only treat live bucket as active if it is reasonably fresh (within 90s of now)
-		// or if server clock differs slightly, still accept latest bucket when positive.
 		var lanBytes, wanBytes int64
 		nowUnix := time.Now().Unix()
 		fresh := maxAt > 0 && (nowUnix-maxAt) <= 90 && (maxAt-nowUnix) <= 90
@@ -461,7 +460,6 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 					}
 				}
 			}
-			// timespan=6 buckets represent 5-second intervals.
 			st.BandwidthLANMbps = float64(lanBytes*8) / 5.0 / 1_000_000.0
 			st.BandwidthWANMbps = float64(wanBytes*8) / 5.0 / 1_000_000.0
 			st.BandwidthSource = "live"
@@ -469,7 +467,6 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 		}
 	}
 
-	// If live stats had no recent traffic but streams are active, fall back to session bandwidth.
 	if (!usedLiveBW || st.TotalBandwidthMbps() < 0.01) && (sessLANMbps+sessWANMbps) > 0 {
 		st.BandwidthLANMbps = sessLANMbps
 		st.BandwidthWANMbps = sessWANMbps
@@ -477,6 +474,18 @@ func (c *PlexClient) FetchStatus(ctx context.Context) ServerStatus {
 	}
 
 	return st
+}
+
+// ShortVersion trims the Plex build hash suffix and prepends "v".
+func ShortVersion(v string) string {
+	v = strings.TrimSpace(v)
+	if idx := strings.Index(v, "-"); idx > 0 {
+		return "v" + v[:idx]
+	}
+	if v == "" {
+		return ""
+	}
+	return "v" + v
 }
 
 func clampPct(v float64) float64 {
@@ -487,17 +496,6 @@ func clampPct(v float64) float64 {
 		return 100
 	}
 	return v
-}
-
-func shortPlexVersion(v string) string {
-	v = strings.TrimSpace(v)
-	if idx := strings.Index(v, "-"); idx > 0 {
-		return "v" + v[:idx]
-	}
-	if v == "" {
-		return ""
-	}
-	return "v" + v
 }
 
 func formatResolution(res string) string {

@@ -1,9 +1,11 @@
 //go:build windows
 
-package main
+package winui
 
 import (
-	"net/url"
+	"github.com/carlso70/PlexTray/internal/icon"
+	"github.com/carlso70/PlexTray/internal/plex"
+
 	"runtime"
 	"strings"
 	"syscall"
@@ -55,46 +57,46 @@ const (
 	WS_EX_NOACTIVATE    = 0x08000000
 
 	// Window messages
-	WM_NULL          = 0x0000
-	WM_CREATE        = 0x0001
-	WM_DESTROY       = 0x0002
-	WM_MOVE          = 0x0003
-	WM_SIZE          = 0x0005
-	WM_ACTIVATE      = 0x0006
-	WM_SETFOCUS      = 0x0007
-	WM_KILLFOCUS     = 0x0008
-	WM_PAINT         = 0x000F
-	WM_CLOSE         = 0x0010
-	WM_QUIT          = 0x0012
-	WM_ERASEBKGND    = 0x0014
-	WM_SHOWWINDOW    = 0x0018
-	WM_SETCURSOR     = 0x0020
-	WM_MOUSEACTIVATE = 0x0021
-	WM_GETMINMAXINFO = 0x0024
-	WM_SETFONT       = 0x0030
-	WM_GETFONT       = 0x0031
-	WM_CONTEXTMENU   = 0x007B
-	WM_KEYDOWN       = 0x0100
-	WM_KEYUP         = 0x0101
-	WM_CHAR          = 0x0102
-	WM_COMMAND       = 0x0111
-	WM_SYSCOMMAND    = 0x0112
-	WM_TIMER         = 0x0113
-	WM_CTLCOLOREDIT  = 0x0133
-	WM_CTLCOLORBTN   = 0x0135
-	WM_CTLCOLORDLG   = 0x0136
+	WM_NULL           = 0x0000
+	WM_CREATE         = 0x0001
+	WM_DESTROY        = 0x0002
+	WM_MOVE           = 0x0003
+	WM_SIZE           = 0x0005
+	WM_ACTIVATE       = 0x0006
+	WM_SETFOCUS       = 0x0007
+	WM_KILLFOCUS      = 0x0008
+	WM_PAINT          = 0x000F
+	WM_CLOSE          = 0x0010
+	WM_QUIT           = 0x0012
+	WM_ERASEBKGND     = 0x0014
+	WM_SHOWWINDOW     = 0x0018
+	WM_SETCURSOR      = 0x0020
+	WM_MOUSEACTIVATE  = 0x0021
+	WM_GETMINMAXINFO  = 0x0024
+	WM_SETFONT        = 0x0030
+	WM_GETFONT        = 0x0031
+	WM_CONTEXTMENU    = 0x007B
+	WM_KEYDOWN        = 0x0100
+	WM_KEYUP          = 0x0101
+	WM_CHAR           = 0x0102
+	WM_COMMAND        = 0x0111
+	WM_SYSCOMMAND     = 0x0112
+	WM_TIMER          = 0x0113
+	WM_CTLCOLOREDIT   = 0x0133
+	WM_CTLCOLORBTN    = 0x0135
+	WM_CTLCOLORDLG    = 0x0136
 	WM_CTLCOLORSTATIC = 0x0138
-	WM_MOUSEMOVE     = 0x0200
-	WM_LBUTTONDOWN   = 0x0201
-	WM_LBUTTONUP     = 0x0202
-	WM_LBUTTONDBLCLK = 0x0203
-	WM_RBUTTONDOWN   = 0x0204
-	WM_RBUTTONUP     = 0x0205
-	WM_RBUTTONDBLCLK = 0x0206
-	WM_MOUSELEAVE    = 0x02A3
-	WM_DPICHANGED    = 0x02E0
-	WM_USER          = 0x0400
-	WM_APP           = 0x8000
+	WM_MOUSEMOVE      = 0x0200
+	WM_LBUTTONDOWN    = 0x0201
+	WM_LBUTTONUP      = 0x0202
+	WM_LBUTTONDBLCLK  = 0x0203
+	WM_RBUTTONDOWN    = 0x0204
+	WM_RBUTTONUP      = 0x0205
+	WM_RBUTTONDBLCLK  = 0x0206
+	WM_MOUSELEAVE     = 0x02A3
+	WM_DPICHANGED     = 0x02E0
+	WM_USER           = 0x0400
+	WM_APP            = 0x8000
 
 	// ShowWindow commands
 	SW_HIDE            = 0
@@ -258,19 +260,19 @@ const (
 	IDCANCEL           = 2
 
 	// System metrics, hit tests, colors, misc
-	SM_CXSCREEN    = 0
-	SM_CYSCREEN    = 1
-	SM_CXSMICON    = 49
-	SM_CYSMICON    = 50
-	HTCLIENT       = 1
-	HTCAPTION      = 2
-	MA_ACTIVATE    = 1
-	MA_NOACTIVATE  = 3
-	COLOR_WINDOW   = 5
-	COLOR_BTNFACE  = 15
-	COLOR_3DFACE   = 15
-	CW_USEDEFAULT  = -0x80000000
-	LOGPIXELSX     = 88
+	SM_CXSCREEN     = 0
+	SM_CYSCREEN     = 1
+	SM_CXSMICON     = 49
+	SM_CYSMICON     = 50
+	HTCLIENT        = 1
+	HTCAPTION       = 2
+	MA_ACTIVATE     = 1
+	MA_NOACTIVATE   = 3
+	COLOR_WINDOW    = 5
+	COLOR_BTNFACE   = 15
+	COLOR_3DFACE    = 15
+	CW_USEDEFAULT   = -0x80000000
+	LOGPIXELSX      = 88
 	SPI_GETWORKAREA = 0x0030
 
 	// Tray / Shell_NotifyIconW constants
@@ -496,62 +498,62 @@ var (
 	procCloseHandle      = modKernel32.NewProc("CloseHandle")
 
 	// user32
-	procRegisterClassExW             = modUser32.NewProc("RegisterClassExW")
-	procCreateWindowExW              = modUser32.NewProc("CreateWindowExW")
-	procDefWindowProcW               = modUser32.NewProc("DefWindowProcW")
-	procShowWindow                   = modUser32.NewProc("ShowWindow")
-	procUpdateWindow                 = modUser32.NewProc("UpdateWindow")
-	procSetForegroundWindow          = modUser32.NewProc("SetForegroundWindow")
-	procGetForegroundWindow          = modUser32.NewProc("GetForegroundWindow")
-	procSetFocus                     = modUser32.NewProc("SetFocus")
-	procSetWindowPos                 = modUser32.NewProc("SetWindowPos")
-	procMoveWindow                   = modUser32.NewProc("MoveWindow")
-	procInvalidateRect               = modUser32.NewProc("InvalidateRect")
-	procDestroyWindow                = modUser32.NewProc("DestroyWindow")
-	procPostMessageW                 = modUser32.NewProc("PostMessageW")
-	procSendMessageW                 = modUser32.NewProc("SendMessageW")
-	procPostQuitMessage              = modUser32.NewProc("PostQuitMessage")
-	procGetMessageW                  = modUser32.NewProc("GetMessageW")
-	procTranslateMessage             = modUser32.NewProc("TranslateMessage")
-	procDispatchMessageW             = modUser32.NewProc("DispatchMessageW")
-	procIsDialogMessageW             = modUser32.NewProc("IsDialogMessageW")
-	procSetTimer                     = modUser32.NewProc("SetTimer")
-	procKillTimer                    = modUser32.NewProc("KillTimer")
-	procGetCursorPos                 = modUser32.NewProc("GetCursorPos")
-	procGetClientRect                = modUser32.NewProc("GetClientRect")
-	procGetWindowRect                = modUser32.NewProc("GetWindowRect")
-	procIsWindowVisible              = modUser32.NewProc("IsWindowVisible")
-	procTrackMouseEvent              = modUser32.NewProc("TrackMouseEvent")
-	procSetCursor                    = modUser32.NewProc("SetCursor")
-	procLoadCursorW                  = modUser32.NewProc("LoadCursorW")
-	procSetWindowTextW               = modUser32.NewProc("SetWindowTextW")
-	procGetWindowTextW               = modUser32.NewProc("GetWindowTextW")
-	procGetWindowTextLengthW         = modUser32.NewProc("GetWindowTextLengthW")
-	procBeginPaint                   = modUser32.NewProc("BeginPaint")
-	procEndPaint                     = modUser32.NewProc("EndPaint")
-	procFillRect                     = modUser32.NewProc("FillRect")
-	procDrawTextW                    = modUser32.NewProc("DrawTextW")
-	procEnableWindow                 = modUser32.NewProc("EnableWindow")
-	procDestroyIcon                  = modUser32.NewProc("DestroyIcon")
-	procCreateIconIndirect           = modUser32.NewProc("CreateIconIndirect")
-	procMonitorFromPoint             = modUser32.NewProc("MonitorFromPoint")
-	procGetMonitorInfoW              = modUser32.NewProc("GetMonitorInfoW")
-	procSystemParametersInfoW        = modUser32.NewProc("SystemParametersInfoW")
-	procGetDpiForWindow              = modUser32.NewProc("GetDpiForWindow")
-	procSetProcessDpiAwarenessCtx    = modUser32.NewProc("SetProcessDpiAwarenessContext")
-	procSetProcessDPIAware           = modUser32.NewProc("SetProcessDPIAware")
-	procGetDC                        = modUser32.NewProc("GetDC")
-	procReleaseDC                    = modUser32.NewProc("ReleaseDC")
-	procRegisterWindowMessageW       = modUser32.NewProc("RegisterWindowMessageW")
-	procFindWindowW                  = modUser32.NewProc("FindWindowW")
-	procCreatePopupMenu              = modUser32.NewProc("CreatePopupMenu")
-	procAppendMenuW                  = modUser32.NewProc("AppendMenuW")
-	procTrackPopupMenu               = modUser32.NewProc("TrackPopupMenu")
-	procDestroyMenu                  = modUser32.NewProc("DestroyMenu")
-	procSetWindowLongPtrW            = modUser32.NewProc("SetWindowLongPtrW")
-	procGetWindowLongPtrW            = modUser32.NewProc("GetWindowLongPtrW")
-	procGetSystemMetrics             = modUser32.NewProc("GetSystemMetrics")
-	procMessageBoxW                  = modUser32.NewProc("MessageBoxW")
+	procRegisterClassExW          = modUser32.NewProc("RegisterClassExW")
+	procCreateWindowExW           = modUser32.NewProc("CreateWindowExW")
+	procDefWindowProcW            = modUser32.NewProc("DefWindowProcW")
+	procShowWindow                = modUser32.NewProc("ShowWindow")
+	procUpdateWindow              = modUser32.NewProc("UpdateWindow")
+	procSetForegroundWindow       = modUser32.NewProc("SetForegroundWindow")
+	procGetForegroundWindow       = modUser32.NewProc("GetForegroundWindow")
+	procSetFocus                  = modUser32.NewProc("SetFocus")
+	procSetWindowPos              = modUser32.NewProc("SetWindowPos")
+	procMoveWindow                = modUser32.NewProc("MoveWindow")
+	procInvalidateRect            = modUser32.NewProc("InvalidateRect")
+	procDestroyWindow             = modUser32.NewProc("DestroyWindow")
+	procPostMessageW              = modUser32.NewProc("PostMessageW")
+	procSendMessageW              = modUser32.NewProc("SendMessageW")
+	procPostQuitMessage           = modUser32.NewProc("PostQuitMessage")
+	procGetMessageW               = modUser32.NewProc("GetMessageW")
+	procTranslateMessage          = modUser32.NewProc("TranslateMessage")
+	procDispatchMessageW          = modUser32.NewProc("DispatchMessageW")
+	procIsDialogMessageW          = modUser32.NewProc("IsDialogMessageW")
+	procSetTimer                  = modUser32.NewProc("SetTimer")
+	procKillTimer                 = modUser32.NewProc("KillTimer")
+	procGetCursorPos              = modUser32.NewProc("GetCursorPos")
+	procGetClientRect             = modUser32.NewProc("GetClientRect")
+	procGetWindowRect             = modUser32.NewProc("GetWindowRect")
+	procIsWindowVisible           = modUser32.NewProc("IsWindowVisible")
+	procTrackMouseEvent           = modUser32.NewProc("TrackMouseEvent")
+	procSetCursor                 = modUser32.NewProc("SetCursor")
+	procLoadCursorW               = modUser32.NewProc("LoadCursorW")
+	procSetWindowTextW            = modUser32.NewProc("SetWindowTextW")
+	procGetWindowTextW            = modUser32.NewProc("GetWindowTextW")
+	procGetWindowTextLengthW      = modUser32.NewProc("GetWindowTextLengthW")
+	procBeginPaint                = modUser32.NewProc("BeginPaint")
+	procEndPaint                  = modUser32.NewProc("EndPaint")
+	procFillRect                  = modUser32.NewProc("FillRect")
+	procDrawTextW                 = modUser32.NewProc("DrawTextW")
+	procEnableWindow              = modUser32.NewProc("EnableWindow")
+	procDestroyIcon               = modUser32.NewProc("DestroyIcon")
+	procCreateIconIndirect        = modUser32.NewProc("CreateIconIndirect")
+	procMonitorFromPoint          = modUser32.NewProc("MonitorFromPoint")
+	procGetMonitorInfoW           = modUser32.NewProc("GetMonitorInfoW")
+	procSystemParametersInfoW     = modUser32.NewProc("SystemParametersInfoW")
+	procGetDpiForWindow           = modUser32.NewProc("GetDpiForWindow")
+	procSetProcessDpiAwarenessCtx = modUser32.NewProc("SetProcessDpiAwarenessContext")
+	procSetProcessDPIAware        = modUser32.NewProc("SetProcessDPIAware")
+	procGetDC                     = modUser32.NewProc("GetDC")
+	procReleaseDC                 = modUser32.NewProc("ReleaseDC")
+	procRegisterWindowMessageW    = modUser32.NewProc("RegisterWindowMessageW")
+	procFindWindowW               = modUser32.NewProc("FindWindowW")
+	procCreatePopupMenu           = modUser32.NewProc("CreatePopupMenu")
+	procAppendMenuW               = modUser32.NewProc("AppendMenuW")
+	procTrackPopupMenu            = modUser32.NewProc("TrackPopupMenu")
+	procDestroyMenu               = modUser32.NewProc("DestroyMenu")
+	procSetWindowLongPtrW         = modUser32.NewProc("SetWindowLongPtrW")
+	procGetWindowLongPtrW         = modUser32.NewProc("GetWindowLongPtrW")
+	procGetSystemMetrics          = modUser32.NewProc("GetSystemMetrics")
+	procMessageBoxW               = modUser32.NewProc("MessageBoxW")
 
 	// gdi32
 	procCreateCompatibleDC     = modGdi32.NewProc("CreateCompatibleDC")
@@ -730,34 +732,6 @@ func createFont(height int32, weight int32, face string) uintptr {
 	return h
 }
 
-func openBrowserURL(raw string) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" || strings.ContainsAny(raw, " \t\r\n\"<>") {
-		return
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return
-	}
-	scheme := strings.ToLower(u.Scheme)
-	if scheme != "http" && scheme != "https" {
-		return
-	}
-	safe := u.String()
-	verbPtr := utf16Ptr("open")
-	urlPtr := utf16Ptr(safe)
-	procShellExecuteW.Call(
-		0,
-		uintptr(unsafe.Pointer(verbPtr)),
-		uintptr(unsafe.Pointer(urlPtr)),
-		0,
-		0,
-		SW_SHOWNORMAL,
-	)
-	runtime.KeepAlive(verbPtr)
-	runtime.KeepAlive(urlPtr)
-}
-
 func getWorkAreaForPoint(pt POINT) RECT {
 	// On windows/amd64, POINT (8 bytes) is passed by value in a single 64-bit register.
 	packed := uintptr(uint32(pt.X)) | (uintptr(uint32(pt.Y)) << 32)
@@ -785,8 +759,8 @@ func getWorkAreaForPoint(pt POINT) RECT {
 
 // createTrayIcon synthesizes a crisp 32x32 32-bit BGRA tray icon using the shared
 // 4x4 supersampled renderer: dark rounded tile, Plex gold chevron `>`, and status dot.
-func createTrayIcon(state RemoteState, streams int) uintptr {
-	const size = trayIconSize
+func createTrayIcon(state plex.RemoteState, streams int) uintptr {
+	const size = icon.Size
 
 	var bi bitmapInfo
 	bi.BmiHeader.BiSize = uint32(unsafe.Sizeof(bi.BmiHeader))
@@ -811,7 +785,7 @@ func createTrayIcon(state RemoteState, streams int) uintptr {
 	defer deleteObject(hbmColor)
 
 	pixels := unsafe.Slice((*byte)(bits), size*size*4)
-	copy(pixels, rgbaToBGRA(renderTrayIconRGBA(state, streams)))
+	copy(pixels, icon.ToBGRA(icon.RenderRGBA(state, streams)))
 
 	// 1-bit all-zero AND mask (alpha channel in 32-bit hbmColor drives transparency).
 	var maskBits [size * (size / 8)]byte
